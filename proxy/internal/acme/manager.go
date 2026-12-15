@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,6 +80,9 @@ type ManagerConfig struct {
 	// extracted from the certificates' SAN lists. Domains matching a
 	// wildcard are served from disk; all others go through ACME.
 	WildcardDir string
+	// KeyType selects the key type of ACME certificates. Empty means
+	// KeyTypeECDSAP256, autocert's own behaviour.
+	KeyType KeyType
 }
 
 // Manager wraps autocert.Manager with domain tracking and cross-replica
@@ -98,6 +102,11 @@ type Manager struct {
 	certNotifier certificateNotifier
 	logger       *log.Logger
 	metrics      metricsRecorder
+
+	keyType KeyType
+	// issuer obtains first certificates with keyType when autocert cannot
+	// generate it; nil for KeyTypeECDSAP256.
+	issuer *issuer
 }
 
 // NewManager creates a new ACME certificate manager.
@@ -105,7 +114,12 @@ func NewManager(cfg ManagerConfig, notifier certificateNotifier, logger *log.Log
 	if logger == nil {
 		logger = log.StandardLogger()
 	}
+	keyType, err := ParseKeyType(string(cfg.KeyType))
+	if err != nil {
+		return nil, err
+	}
 	mgr := &Manager{
+		keyType:      keyType,
 		certDir:      cfg.CertDir,
 		locker:       newCertLocker(cfg.LockMethod, cfg.CertDir, logger),
 		domains:      make(map[domain.Domain]*domainInfo),
@@ -144,6 +158,10 @@ func NewManager(cfg ManagerConfig, notifier certificateNotifier, logger *log.Log
 		Client: &acme.Client{
 			DirectoryURL: cfg.ACMEURL,
 		},
+	}
+	if keyType != KeyTypeECDSAP256 {
+		mgr.issuer = newIssuer(keyType, mgr.Cache, cfg.ACMEURL, eab, logger)
+		logger.Infof("ACME certificates use %s keys", keyType)
 	}
 	return mgr, nil
 }
@@ -300,6 +318,17 @@ func (mgr *Manager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate
 	if e := mgr.findWildcardEntry(hello.ServerName); e != nil {
 		return e.watcher.GetCertificate(hello)
 	}
+	if mgr.issuer != nil {
+		if cert := mgr.issuer.challengeCert(hello); cert != nil {
+			return cert, nil
+		}
+		// Until the issuer has placed a certificate of the configured key
+		// type in the cache, autocert would answer a cache miss by issuing
+		// a P-256 one. Challenge hellos still go to autocert's renewals.
+		if !isALPNChallengeHello(hello) && !mgr.issuer.isReady(hello.ServerName) {
+			return nil, fmt.Errorf("no %s certificate for %q yet", mgr.keyType, hello.ServerName)
+		}
+	}
 	cert, err := mgr.Manager.GetCertificate(hello)
 	if err != nil || cert.Leaf == nil || len(cert.Leaf.DNSNames) == 0 || time.Now().Before(cert.Leaf.NotAfter) {
 		return cert, err
@@ -310,6 +339,16 @@ func (mgr *Manager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate
 		return fresh, nil
 	}
 	return cert, nil
+}
+
+// HTTPHandler returns autocert's http-01 handler; with a non-default key
+// type it also answers the issuer's own http-01 challenges.
+func (mgr *Manager) HTTPHandler(fallback http.Handler) http.Handler {
+	h := mgr.Manager.HTTPHandler(fallback)
+	if mgr.issuer == nil {
+		return h
+	}
+	return mgr.issuer.httpHandler(h)
 }
 
 // ecdsaHello returns a ClientHello autocert treats as ECDSA-capable, so it
@@ -383,15 +422,15 @@ func (mgr *Manager) prefetchCertificate(d domain.Domain) {
 		defer unlock()
 	}
 
-	if cert, err := mgr.readCertFromDisk(ctx, name); err == nil {
+	cached, err := mgr.readCachedCert(ctx, name)
+	if err == nil {
 		mgr.logger.Infof("certificate for domain %q already on disk, skipping ACME", name)
-		// Load it into autocert too: autocert arms its renewal timer only for
-		// certificates it loads itself, which otherwise waits for traffic.
-		if _, err := mgr.Manager.GetCertificate(ecdsaHello(ctx, name)); err != nil {
-			mgr.logger.Warnf("load cached certificate for domain %q into autocert: %v", name, err)
-		}
-		mgr.recordAndNotify(ctx, d, name, cert, 0)
+		mgr.adoptCachedCert(ctx, name)
+		mgr.recordAndNotify(ctx, d, name, cached, 0)
 		return
+	}
+	if mgr.issuer != nil {
+		mgr.logger.Debugf("no usable %s certificate for domain %q on disk: %v", mgr.keyType, name, err)
 	}
 
 	// Run ACME in a goroutine so we can race it against periodic disk reads.
@@ -403,6 +442,11 @@ func (mgr *Manager) prefetchCertificate(d domain.Domain) {
 	acmeCh := make(chan acmeResult, 1)
 	hello := &tls.ClientHelloInfo{ServerName: name, Conn: &dummyConn{ctx: ctx}}
 	go func() {
+		if mgr.issuer != nil {
+			cert, err := mgr.issueWithKeyType(ctx, name)
+			acmeCh <- acmeResult{cert, err}
+			return
+		}
 		cert, err := mgr.GetCertificate(hello)
 		acmeCh <- acmeResult{cert, err}
 	}()
@@ -424,11 +468,14 @@ func (mgr *Manager) prefetchCertificate(d domain.Domain) {
 			return
 
 		case <-diskTicker.C:
-			cert, err := mgr.readCertFromDisk(context.Background(), name)
+			cert, err := mgr.readCachedCert(context.Background(), name)
 			if err != nil {
 				continue
 			}
 			mgr.logger.Infof("certificate for domain %q appeared on disk after %s", name, time.Since(start).Round(time.Millisecond))
+			if mgr.issuer != nil {
+				mgr.adoptCachedCert(context.Background(), name)
+			}
 			// Drain the ACME goroutine before marking ready — autocert holds
 			// an internal write lock on certState while ACME is in flight.
 			go func() {
@@ -446,6 +493,47 @@ func (mgr *Manager) prefetchCertificate(d domain.Domain) {
 			return
 		}
 	}
+}
+
+// readCachedCert is readCertFromDisk that also rejects a certificate whose
+// key does not match the configured key type, so a switch to another key
+// type replaces existing certificates.
+func (mgr *Manager) readCachedCert(ctx context.Context, name string) (*tls.Certificate, error) {
+	cert, err := mgr.readCertFromDisk(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if mgr.issuer != nil && !mgr.keyType.matches(cert) {
+		return nil, fmt.Errorf("cached certificate for %q does not use a %s key", name, mgr.keyType)
+	}
+	return cert, nil
+}
+
+// adoptCachedCert loads the cached certificate into autocert: autocert arms
+// its renewal timer only for certificates it loads itself, which otherwise
+// waits for traffic.
+func (mgr *Manager) adoptCachedCert(ctx context.Context, name string) {
+	if mgr.issuer != nil {
+		mgr.issuer.markReady(name)
+	}
+	if _, err := mgr.Manager.GetCertificate(ecdsaHello(ctx, name)); err != nil {
+		mgr.logger.Warnf("load cached certificate for domain %q into autocert: %v", name, err)
+	}
+}
+
+// issueWithKeyType obtains a certificate with the configured key type and
+// hands it to autocert, which serves and renews it from then on.
+func (mgr *Manager) issueWithKeyType(ctx context.Context, name string) (*tls.Certificate, error) {
+	if _, err := mgr.issuer.obtain(ctx, name); err != nil {
+		return nil, err
+	}
+	mgr.issuer.markReady(name)
+	cert, err := mgr.Manager.GetCertificate(ecdsaHello(ctx, name))
+	if err != nil {
+		mgr.issuer.forget(name)
+		return nil, fmt.Errorf("load issued certificate into autocert: %w", err)
+	}
+	return cert, nil
 }
 
 // readCertFromDisk reads and parses a certificate directly from the autocert
@@ -693,6 +781,9 @@ func (c *dummyConn) SetWriteDeadline(t time.Time) error { return nil }
 
 // RemoveDomain removes a domain from tracking.
 func (mgr *Manager) RemoveDomain(d domain.Domain) {
+	if mgr.issuer != nil {
+		mgr.issuer.forget(d.PunycodeString())
+	}
 	mgr.mu.Lock()
 	defer mgr.mu.Unlock()
 	delete(mgr.domains, d)

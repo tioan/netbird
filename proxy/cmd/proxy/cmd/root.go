@@ -68,6 +68,7 @@ var (
 	acmeEABKID            string
 	acmeEABHMACKey        string
 	acmeChallengeType     string
+	acmeKeyType           string
 	debugEndpoint         bool
 	debugEndpointAddr     string
 	healthAddr            string
@@ -115,6 +116,7 @@ func init() {
 	rootCmd.Flags().StringVar(&acmeEABKID, "acme-eab-kid", envStringOrDefault("NB_PROXY_ACME_EAB_KID", ""), "ACME EAB KID for account registration")
 	rootCmd.Flags().StringVar(&acmeEABHMACKey, "acme-eab-hmac-key", envStringOrDefault("NB_PROXY_ACME_EAB_HMAC_KEY", ""), "ACME EAB HMAC key for account registration")
 	rootCmd.Flags().StringVar(&acmeChallengeType, "acme-challenge-type", envStringOrDefault("NB_PROXY_ACME_CHALLENGE_TYPE", "tls-alpn-01"), "ACME challenge type: tls-alpn-01 (default, port 443 only) or http-01 (requires port 80)")
+	rootCmd.Flags().StringVar(&acmeKeyType, "acme-key-type", envStringOrDefault("NB_PROXY_ACME_KEY_TYPE", "ecdsa-p256"), "Key type of ACME certificates: ecdsa-p256 (default) or ecdsa-p384")
 	rootCmd.Flags().BoolVar(&debugEndpoint, "debug-endpoint", envBoolOrDefault("NB_PROXY_DEBUG_ENDPOINT", false), "Enable debug HTTP endpoint")
 	rootCmd.Flags().StringVar(&debugEndpointAddr, "debug-endpoint-addr", envStringOrDefault("NB_PROXY_DEBUG_ENDPOINT_ADDRESS", "localhost:8444"), "Address for the debug HTTP endpoint")
 	rootCmd.Flags().StringVar(&healthAddr, "health-addr", envStringOrDefault("NB_PROXY_HEALTH_ADDRESS", "localhost:8080"), "Address for the health probe endpoint (liveness/readiness/startup)")
@@ -296,6 +298,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		ACMEEABKID:               acmeEABKID,
 		ACMEEABHMACKey:           acmeEABHMACKey,
 		ACMEChallengeType:        acmeChallengeType,
+		ACMEKeyType:              acmeKeyType,
 		DebugEndpointEnabled:     debugEndpoint,
 		DebugEndpointAddress:     debugEndpointAddr,
 		HealthAddr:               healthAddr,

@@ -176,6 +176,9 @@ type Server struct {
 	// ACMEChallengeType specifies the ACME challenge type: "http-01" or "tls-alpn-01".
 	// Defaults to "tls-alpn-01" if not specified.
 	ACMEChallengeType string
+	// ACMEKeyType selects the key type of ACME certificates: "ecdsa-p256"
+	// (default) or "ecdsa-p384".
+	ACMEKeyType string
 	// CertLockMethod controls how ACME certificate locks are coordinated
 	// across replicas. Default: CertLockAuto (detect environment).
 	CertLockMethod acme.CertLockMethod
@@ -880,6 +883,7 @@ func (s *Server) configureTLS(ctx context.Context) (*tls.Config, error) {
 	s.Logger.WithFields(log.Fields{
 		"acme_server":    s.ACMEDirectory,
 		"challenge_type": s.ACMEChallengeType,
+		"key_type":       s.ACMEKeyType,
 	}).Debug("ACME certificates enabled, configuring certificate manager")
 	var err error
 	s.acme, err = acme.NewManager(acme.ManagerConfig{
@@ -889,6 +893,7 @@ func (s *Server) configureTLS(ctx context.Context) (*tls.Config, error) {
 		EABHMACKey:  s.ACMEEABHMACKey,
 		LockMethod:  s.CertLockMethod,
 		WildcardDir: s.WildcardCertDir,
+		KeyType:     acme.KeyType(s.ACMEKeyType),
 	}, s, s.Logger, s.meter)
 	if err != nil {
 		return nil, fmt.Errorf("create ACME manager: %w", err)
