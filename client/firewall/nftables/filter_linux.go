@@ -34,6 +34,11 @@ func (r *family) AddFilterRule(
 	dPort *firewall.Port,
 	action firewall.Action,
 ) (firewall.Rule, error) {
+	// This backend does not match ICMP types yet; never widen the rule.
+	dPort, err := firewall.ICMPTypesFallback(dPort, action)
+	if err != nil {
+		return nil, err
+	}
 	isRoute := !destination.IsZero()
 
 	ruleID := nbid.GenerateRuleID(sources, destination, proto, sPort, dPort, action)

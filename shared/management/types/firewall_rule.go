@@ -40,6 +40,10 @@ type FirewallRule struct {
 
 	// PortRange represents the range of ports for a firewall rule
 	PortRange RulePortRange
+
+	// ICMPTypes limits an ICMP rule to these message types (names, see
+	// ICMPTypeNames). Empty means every ICMP type.
+	ICMPTypes []string
 }
 
 // Equal checks if two firewall rules are equal.

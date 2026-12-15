@@ -1509,6 +1509,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RulePortRange'
+        icmp_types:
+          description: ICMP message types an `icmp` rule is limited to. Each name applies to ICMPv4 and ICMPv6 alike (`packet-too-big` exists in ICMPv6 only). Empty or omitted allows every ICMP type. Only allowed with protocol `icmp`.
+          x-omit-from-example: true
+          type: array
+          items:
+            type: string
+            enum: [ "echo-request", "echo-reply", "destination-unreachable", "time-exceeded", "parameter-problem", "packet-too-big" ]
+            example: "echo-request"
         authorized_groups:
           description: Map of user group ids to a list of local users
           type: object

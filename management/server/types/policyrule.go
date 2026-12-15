@@ -1,6 +1,8 @@
 package types
 
 import (
+	"slices"
+
 	"github.com/netbirdio/netbird/management/server/util"
 )
 
@@ -54,6 +56,10 @@ type PolicyRule struct {
 	// PortRanges a list of port ranges.
 	PortRanges []RulePortRange `gorm:"serializer:json"`
 
+	// ICMPTypes limits an ICMP rule to these message types, by family-neutral
+	// name (see types.ICMPTypeNames). Empty means every ICMP type.
+	ICMPTypes []string `gorm:"column:icmp_types;serializer:json"`
+
 	// AuthorizedGroups is a map of groupIDs and their respective access to local users via ssh
 	AuthorizedGroups map[string][]string `gorm:"serializer:json"`
 
@@ -91,6 +97,7 @@ func (pm *PolicyRule) Copy() *PolicyRule {
 		Protocol:            pm.Protocol,
 		Ports:               make([]string, len(pm.Ports)),
 		PortRanges:          make([]RulePortRange, len(pm.PortRanges)),
+		ICMPTypes:           slices.Clone(pm.ICMPTypes),
 		AuthorizedGroups:    make(map[string][]string, len(pm.AuthorizedGroups)),
 		AuthorizedUser:      pm.AuthorizedUser,
 		SessionPubKey:       pm.SessionPubKey,
@@ -132,6 +139,7 @@ func (pm *PolicyRule) Equal(other *PolicyRule) bool {
 		util.ElementsMatch(pm.Destinations, other.Destinations) &&
 		util.ElementsMatch(pm.Ports, other.Ports) &&
 		util.ElementsMatch(pm.PortRanges, other.PortRanges) &&
+		util.ElementsMatch(pm.ICMPTypes, other.ICMPTypes) &&
 		authorizedGroupsEqual(pm.AuthorizedGroups, other.AuthorizedGroups)
 }
 

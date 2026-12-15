@@ -815,6 +815,36 @@ func (e PolicyRuleAction) Valid() bool {
 	}
 }
 
+// Defines values for PolicyRuleIcmpTypes.
+const (
+	PolicyRuleIcmpTypesDestinationUnreachable PolicyRuleIcmpTypes = "destination-unreachable"
+	PolicyRuleIcmpTypesEchoReply              PolicyRuleIcmpTypes = "echo-reply"
+	PolicyRuleIcmpTypesEchoRequest            PolicyRuleIcmpTypes = "echo-request"
+	PolicyRuleIcmpTypesPacketTooBig           PolicyRuleIcmpTypes = "packet-too-big"
+	PolicyRuleIcmpTypesParameterProblem       PolicyRuleIcmpTypes = "parameter-problem"
+	PolicyRuleIcmpTypesTimeExceeded           PolicyRuleIcmpTypes = "time-exceeded"
+)
+
+// Valid indicates whether the value is a known member of the PolicyRuleIcmpTypes enum.
+func (e PolicyRuleIcmpTypes) Valid() bool {
+	switch e {
+	case PolicyRuleIcmpTypesDestinationUnreachable:
+		return true
+	case PolicyRuleIcmpTypesEchoReply:
+		return true
+	case PolicyRuleIcmpTypesEchoRequest:
+		return true
+	case PolicyRuleIcmpTypesPacketTooBig:
+		return true
+	case PolicyRuleIcmpTypesParameterProblem:
+		return true
+	case PolicyRuleIcmpTypesTimeExceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PolicyRuleProtocol.
 const (
 	PolicyRuleProtocolAll        PolicyRuleProtocol = "all"
@@ -860,6 +890,36 @@ func (e PolicyRuleMinimumAction) Valid() bool {
 	}
 }
 
+// Defines values for PolicyRuleMinimumIcmpTypes.
+const (
+	PolicyRuleMinimumIcmpTypesDestinationUnreachable PolicyRuleMinimumIcmpTypes = "destination-unreachable"
+	PolicyRuleMinimumIcmpTypesEchoReply              PolicyRuleMinimumIcmpTypes = "echo-reply"
+	PolicyRuleMinimumIcmpTypesEchoRequest            PolicyRuleMinimumIcmpTypes = "echo-request"
+	PolicyRuleMinimumIcmpTypesPacketTooBig           PolicyRuleMinimumIcmpTypes = "packet-too-big"
+	PolicyRuleMinimumIcmpTypesParameterProblem       PolicyRuleMinimumIcmpTypes = "parameter-problem"
+	PolicyRuleMinimumIcmpTypesTimeExceeded           PolicyRuleMinimumIcmpTypes = "time-exceeded"
+)
+
+// Valid indicates whether the value is a known member of the PolicyRuleMinimumIcmpTypes enum.
+func (e PolicyRuleMinimumIcmpTypes) Valid() bool {
+	switch e {
+	case PolicyRuleMinimumIcmpTypesDestinationUnreachable:
+		return true
+	case PolicyRuleMinimumIcmpTypesEchoReply:
+		return true
+	case PolicyRuleMinimumIcmpTypesEchoRequest:
+		return true
+	case PolicyRuleMinimumIcmpTypesPacketTooBig:
+		return true
+	case PolicyRuleMinimumIcmpTypesParameterProblem:
+		return true
+	case PolicyRuleMinimumIcmpTypesTimeExceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PolicyRuleMinimumProtocol.
 const (
 	PolicyRuleMinimumProtocolAll        PolicyRuleMinimumProtocol = "all"
@@ -899,6 +959,36 @@ func (e PolicyRuleUpdateAction) Valid() bool {
 	case PolicyRuleUpdateActionAccept:
 		return true
 	case PolicyRuleUpdateActionDrop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PolicyRuleUpdateIcmpTypes.
+const (
+	PolicyRuleUpdateIcmpTypesDestinationUnreachable PolicyRuleUpdateIcmpTypes = "destination-unreachable"
+	PolicyRuleUpdateIcmpTypesEchoReply              PolicyRuleUpdateIcmpTypes = "echo-reply"
+	PolicyRuleUpdateIcmpTypesEchoRequest            PolicyRuleUpdateIcmpTypes = "echo-request"
+	PolicyRuleUpdateIcmpTypesPacketTooBig           PolicyRuleUpdateIcmpTypes = "packet-too-big"
+	PolicyRuleUpdateIcmpTypesParameterProblem       PolicyRuleUpdateIcmpTypes = "parameter-problem"
+	PolicyRuleUpdateIcmpTypesTimeExceeded           PolicyRuleUpdateIcmpTypes = "time-exceeded"
+)
+
+// Valid indicates whether the value is a known member of the PolicyRuleUpdateIcmpTypes enum.
+func (e PolicyRuleUpdateIcmpTypes) Valid() bool {
+	switch e {
+	case PolicyRuleUpdateIcmpTypesDestinationUnreachable:
+		return true
+	case PolicyRuleUpdateIcmpTypesEchoReply:
+		return true
+	case PolicyRuleUpdateIcmpTypesEchoRequest:
+		return true
+	case PolicyRuleUpdateIcmpTypesPacketTooBig:
+		return true
+	case PolicyRuleUpdateIcmpTypesParameterProblem:
+		return true
+	case PolicyRuleUpdateIcmpTypesTimeExceeded:
 		return true
 	default:
 		return false
@@ -4683,6 +4773,9 @@ type PolicyRule struct {
 	// Enabled Policy rule status
 	Enabled bool `json:"enabled"`
 
+	// IcmpTypes ICMP message types an `icmp` rule is limited to. Each name applies to ICMPv4 and ICMPv6 alike (`packet-too-big` exists in ICMPv6 only). Empty or omitted allows every ICMP type. Only allowed with protocol `icmp`.
+	IcmpTypes *[]PolicyRuleIcmpTypes `json:"icmp_types,omitempty"`
+
 	// Id Policy rule ID
 	Id *string `json:"id,omitempty"`
 
@@ -4706,6 +4799,9 @@ type PolicyRule struct {
 // PolicyRuleAction Policy rule accept or drops packets
 type PolicyRuleAction string
 
+// PolicyRuleIcmpTypes defines model for PolicyRule.IcmpTypes.
+type PolicyRuleIcmpTypes string
+
 // PolicyRuleProtocol Policy rule type of the traffic
 type PolicyRuleProtocol string
 
@@ -4726,6 +4822,9 @@ type PolicyRuleMinimum struct {
 	// Enabled Policy rule status
 	Enabled bool `json:"enabled"`
 
+	// IcmpTypes ICMP message types an `icmp` rule is limited to. Each name applies to ICMPv4 and ICMPv6 alike (`packet-too-big` exists in ICMPv6 only). Empty or omitted allows every ICMP type. Only allowed with protocol `icmp`.
+	IcmpTypes *[]PolicyRuleMinimumIcmpTypes `json:"icmp_types,omitempty"`
+
 	// Name Policy rule name identifier
 	Name string `json:"name"`
 
@@ -4741,6 +4840,9 @@ type PolicyRuleMinimum struct {
 
 // PolicyRuleMinimumAction Policy rule accept or drops packets
 type PolicyRuleMinimumAction string
+
+// PolicyRuleMinimumIcmpTypes defines model for PolicyRuleMinimum.IcmpTypes.
+type PolicyRuleMinimumIcmpTypes string
 
 // PolicyRuleMinimumProtocol Policy rule type of the traffic
 type PolicyRuleMinimumProtocol string
@@ -4766,6 +4868,9 @@ type PolicyRuleUpdate struct {
 	// Enabled Policy rule status
 	Enabled bool `json:"enabled"`
 
+	// IcmpTypes ICMP message types an `icmp` rule is limited to. Each name applies to ICMPv4 and ICMPv6 alike (`packet-too-big` exists in ICMPv6 only). Empty or omitted allows every ICMP type. Only allowed with protocol `icmp`.
+	IcmpTypes *[]PolicyRuleUpdateIcmpTypes `json:"icmp_types,omitempty"`
+
 	// Id Policy rule ID
 	Id *string `json:"id,omitempty"`
 
@@ -4788,6 +4893,9 @@ type PolicyRuleUpdate struct {
 
 // PolicyRuleUpdateAction Policy rule accept or drops packets
 type PolicyRuleUpdateAction string
+
+// PolicyRuleUpdateIcmpTypes defines model for PolicyRuleUpdate.IcmpTypes.
+type PolicyRuleUpdateIcmpTypes string
 
 // PolicyRuleUpdateProtocol Policy rule type of the traffic
 type PolicyRuleUpdateProtocol string

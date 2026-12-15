@@ -348,6 +348,10 @@ func (c *NetworkMapComponents) connResourcesGenerator(targetPeer *nmdata.Peer) (
 			actionStr := string(rule.Action)
 			dirStr := strconv.Itoa(direction)
 			portsJoined := strings.Join(ports, ",")
+			if len(rule.ICMPTypes) > 0 {
+				// Keep rules that differ only in their ICMP types apart.
+				portsJoined += "icmp:" + strings.Join(rule.ICMPTypes, ",")
+			}
 
 			for _, peer := range groupPeers {
 				if peer == nil {
@@ -367,6 +371,7 @@ func (c *NetworkMapComponents) connResourcesGenerator(targetPeer *nmdata.Peer) (
 					Direction: direction,
 					Action:    actionStr,
 					Protocol:  protocolStr,
+					ICMPTypes: rule.ICMPTypes,
 				}
 
 				ruleID := rule.ID + peerIP + dirStr +
@@ -1089,6 +1094,7 @@ func appendIPv6FirewallRule(rules []*FirewallRule, rulesExists map[string]struct
 		Direction: rc.Direction,
 		Action:    rc.ActionStr,
 		Protocol:  rc.ProtocolStr,
+		ICMPTypes: rule.ICMPTypes,
 	}
 	if len(ports) == 0 && len(rule.PortRanges) == 0 {
 		return append(rules, &v6fr)

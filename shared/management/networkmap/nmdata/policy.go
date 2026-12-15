@@ -35,6 +35,7 @@ type PolicyRule struct {
 	DestinationResource Resource
 	Ports               []string
 	PortRanges          []RulePortRange
+	ICMPTypes           []string
 	AuthorizedGroups    map[string][]string
 	AuthorizedUser      string
 	SessionPubKey       string

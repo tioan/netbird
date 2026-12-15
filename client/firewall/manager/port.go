@@ -13,6 +13,11 @@ type Port struct {
 
 	// Values contains one value for single port, multiple values for the list of ports, or two values for the range of ports
 	Values []uint16
+
+	// ICMPTypes limits an ICMP rule to these message types. It is only
+	// meaningful with ProtocolICMP, where Values and IsRange are unused.
+	// Empty means every ICMP type.
+	ICMPTypes []ICMPType
 }
 
 func NewPort(ports ...int) (*Port, error) {
@@ -45,6 +50,9 @@ func (p *Port) String() string {
 	}
 	if p.IsRange {
 		ports = "range:" + ports
+	}
+	if len(p.ICMPTypes) > 0 {
+		ports += "icmp:" + icmpTypesString(p.ICMPTypes)
 	}
 
 	return ports

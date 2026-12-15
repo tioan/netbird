@@ -150,3 +150,82 @@ func parsePort(portStr string) (int, error) {
 	}
 	return p, nil
 }
+
+// ICMPTypeNames maps the family-neutral ICMP type names a policy rule accepts
+// to their wire value. The client maps each to the ICMPv4 or ICMPv6 number.
+var ICMPTypeNames = map[string]proto.ICMPType{
+	"echo-request":            proto.ICMPType_ICMP_TYPE_ECHO_REQUEST,
+	"echo-reply":              proto.ICMPType_ICMP_TYPE_ECHO_REPLY,
+	"destination-unreachable": proto.ICMPType_ICMP_TYPE_DESTINATION_UNREACHABLE,
+	"time-exceeded":           proto.ICMPType_ICMP_TYPE_TIME_EXCEEDED,
+	"parameter-problem":       proto.ICMPType_ICMP_TYPE_PARAMETER_PROBLEM,
+	"packet-too-big":          proto.ICMPType_ICMP_TYPE_PACKET_TOO_BIG,
+}
+
+// ValidateICMPTypes checks the ICMP types of a rule: they are only allowed
+// with protocol icmp, and each must be a known name, listed once.
+func ValidateICMPTypes(protocol PolicyRuleProtocolType, icmpTypes []string) error {
+	if len(icmpTypes) == 0 {
+		return nil
+	}
+	if protocol != PolicyRuleProtocolICMP {
+		return fmt.Errorf("icmp_types require protocol icmp, got %q", protocol)
+	}
+	seen := make(map[string]struct{}, len(icmpTypes))
+	for _, name := range icmpTypes {
+		if _, ok := ICMPTypeNames[name]; !ok {
+			return fmt.Errorf("unknown ICMP type %q", name)
+		}
+		if _, dup := seen[name]; dup {
+			return fmt.Errorf("duplicate ICMP type %q", name)
+		}
+		seen[name] = struct{}{}
+	}
+	return nil
+}
+
+// ICMPTypesToProto converts ICMP type names to their wire values. A number
+// (what ICMPTypesFromProto keeps for a value it does not know) passes through
+// unchanged, and anything else becomes ICMP_TYPE_UNSPECIFIED: the receiving
+// client then skips an accept rule instead of widening it to all ICMP.
+func ICMPTypesToProto(icmpTypes []string) []proto.ICMPType {
+	if len(icmpTypes) == 0 {
+		return nil
+	}
+	out := make([]proto.ICMPType, 0, len(icmpTypes))
+	for _, name := range icmpTypes {
+		if t, ok := ICMPTypeNames[name]; ok {
+			out = append(out, t)
+			continue
+		}
+		n, err := strconv.ParseUint(name, 10, 31)
+		if err != nil {
+			n = uint64(proto.ICMPType_ICMP_TYPE_UNSPECIFIED)
+		}
+		out = append(out, proto.ICMPType(n))
+	}
+	return out
+}
+
+// ICMPTypesFromProto converts wire values back to names. A value this build
+// does not know is kept as its number, so it is never silently dropped.
+func ICMPTypesFromProto(icmpTypes []proto.ICMPType) []string {
+	if len(icmpTypes) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(icmpTypes))
+	for _, t := range icmpTypes {
+		name := ""
+		for n, v := range ICMPTypeNames {
+			if v == t {
+				name = n
+				break
+			}
+		}
+		if name == "" {
+			name = strconv.Itoa(int(t))
+		}
+		out = append(out, name)
+	}
+	return out
+}

@@ -125,9 +125,34 @@ func matchProto(rule *PeerRule, d *decoder, payloadLayer gopacket.LayerType) ([]
 			return rule.mgmtId, drop, true
 		}
 	case layers.LayerTypeICMPv4, layers.LayerTypeICMPv6:
-		return rule.mgmtId, drop, true
+		if icmpTypeMatches(rule.dstPort, d, payloadLayer) {
+			return rule.mgmtId, drop, true
+		}
 	}
 	return nil, false, false
+}
+
+// icmpTypeMatches reports whether the packet's ICMP type is one the rule
+// is limited to. A rule without ICMP types matches every ICMP packet. The
+// rule's types are family-neutral, so the packet's own family selects the
+// type number to compare.
+func icmpTypeMatches(rulePort *firewall.Port, d *decoder, payloadLayer gopacket.LayerType) bool {
+	if rulePort == nil || len(rulePort.ICMPTypes) == 0 {
+		return true
+	}
+	for _, t := range rulePort.ICMPTypes {
+		switch payloadLayer {
+		case layers.LayerTypeICMPv4:
+			if n, ok := t.V4(); ok && n == d.icmp4.TypeCode.Type() {
+				return true
+			}
+		case layers.LayerTypeICMPv6:
+			if n, ok := t.V6(); ok && n == d.icmp6.TypeCode.Type() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func prefixesContain(sources []netip.Prefix, src netip.Addr) bool {

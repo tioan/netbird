@@ -789,6 +789,23 @@ message FirewallRule {
   // Compact source IP prefixes for this rule, supersedes PeerIP.
   // Each entry is 5 bytes (v4) or 17 bytes (v6): [IP bytes][1 byte prefix_len].
   repeated bytes sourcePrefixes = 9;
+
+  // icmpTypes limits an ICMP rule to these message types. Empty means every
+  // ICMP type, which is the behaviour of clients that do not know the field.
+  repeated ICMPType icmpTypes = 10;
+}
+
+// ICMPType is a family-neutral ICMP message type. The client maps it to the
+// ICMPv4 or ICMPv6 type number of the packet it matches.
+enum ICMPType {
+  ICMP_TYPE_UNSPECIFIED = 0;
+  ICMP_TYPE_ECHO_REQUEST = 1;
+  ICMP_TYPE_ECHO_REPLY = 2;
+  ICMP_TYPE_DESTINATION_UNREACHABLE = 3;
+  ICMP_TYPE_TIME_EXCEEDED = 4;
+  ICMP_TYPE_PARAMETER_PROBLEM = 5;
+  // ICMPv6 only; never matches an ICMPv4 packet.
+  ICMP_TYPE_PACKET_TOO_BIG = 6;
 }
 
 message NetworkAddress {
@@ -1216,6 +1233,9 @@ message PolicyCompact {
   // authorizer accepts a client on.
   string session_pub_key = 14;
   string session_display_name = 15;
+
+  // ICMP message types an ICMP rule is limited to; empty means all types.
+  repeated ICMPType icmp_types = 16;
 }
 
 // ResourceCompact mirrors types.Resource. Used by PolicyCompact to carry

@@ -271,6 +271,7 @@ type Policy struct {
 	AuthorizedUser      sql.NullString `nmap:"skip"`
 	SessionPubKey       sql.NullString `nmap:"skip"`
 	SessionDisplayName  sql.NullString `nmap:"skip"`
+	IcmpTypes           []byte         `nmap:"skip,json"`
 }
 
 // Depending on db interface LastLogin contains time in different formats:
@@ -563,6 +564,7 @@ func decodePolicyRuleColumns(p Policy, pr func() *nmdata.PolicyRule, resourceIdx
 		{p.Ports, func() any { return &pr().Ports }},
 		{p.PortRanges, func() any { return &pr().PortRanges }},
 		{p.AuthorizedGroups, func() any { return &pr().AuthorizedGroups }},
+		{p.IcmpTypes, func() any { return &pr().ICMPTypes }},
 	} {
 		if len(col.raw) == 0 {
 			continue

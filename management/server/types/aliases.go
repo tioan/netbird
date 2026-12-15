@@ -44,6 +44,10 @@ func ParseRuleString(rule string) (PolicyRuleProtocolType, RulePortRange, error)
 	return sharedtypes.ParseRuleString(rule)
 }
 
+func ValidateICMPTypes(protocol PolicyRuleProtocolType, icmpTypes []string) error {
+	return sharedtypes.ValidateICMPTypes(protocol, icmpTypes)
+}
+
 func PolicyRuleImpliesLegacySSH(rule *PolicyRule) bool {
 	return nmdata.PolicyRuleImpliesLegacySSH(twinRule(rule))
 }

@@ -400,6 +400,7 @@ func decodePolicyCompact(pc *proto.PolicyCompact, policyID string, peerIDByIndex
 		Bidirectional:       pc.Bidirectional,
 		Ports:               uint32SliceToStrings(pc.Ports),
 		PortRanges:          portRangesFromProto(pc.PortRanges),
+		ICMPTypes:           types.ICMPTypesFromProto(pc.IcmpTypes),
 		Sources:             pc.SourceGroupIds,
 		Destinations:        pc.DestinationGroupIds,
 		AuthorizedUser:      pc.AuthorizedUser,

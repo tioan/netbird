@@ -53,6 +53,7 @@ type peerRuleGroup struct {
 	port      *mgmProto.PortInfo
 	// legacyPort is used only when PortInfo is empty (old management).
 	legacyPort string
+	icmpTypes  []mgmProto.ICMPType
 	policyID   []byte
 	sources    []netip.Prefix
 }
@@ -72,6 +73,7 @@ type peerRuleKey struct {
 	port       uint16
 	rangeStart uint16
 	rangeEnd   uint16
+	icmpTypes  string
 }
 
 func NewDefaultManager(fm firewall.Manager) *DefaultManager {
@@ -515,6 +517,7 @@ func groupPeerRules(rules []*mgmProto.FirewallRule) (groups []*peerRuleGroup, de
 					protocol:   r.Protocol,
 					port:       r.PortInfo,
 					legacyPort: r.Port,
+					icmpTypes:  r.IcmpTypes,
 					policyID:   r.PolicyID,
 				}
 				byKey[key] = g
@@ -559,6 +562,9 @@ func ruleGroupKey(r *mgmProto.FirewallRule, v6 bool) peerRuleKey {
 		protocol:   r.Protocol,
 		legacyPort: r.Port,
 	}
+	if len(r.IcmpTypes) > 0 {
+		k.icmpTypes = fmt.Sprint(r.IcmpTypes)
+	}
 	if pi := r.PortInfo; pi != nil {
 		k.port = uint16(pi.GetPort())
 		if rng := pi.GetRange(); rng != nil {
@@ -600,6 +606,9 @@ func extractRuleSources(r *mgmProto.FirewallRule) ([]netip.Prefix, error) {
 }
 
 func resolveGroupPort(g *peerRuleGroup) (*firewall.Port, error) {
+	if g.protocol == mgmProto.RuleProtocol_ICMP && len(g.icmpTypes) > 0 {
+		return resolveICMPTypes(g)
+	}
 	if !portInfoEmpty(g.port) {
 		return convertPortInfo(g.port), nil
 	}
@@ -614,6 +623,25 @@ func resolveGroupPort(g *peerRuleGroup) (*firewall.Port, error) {
 	}
 	// nolint:nilnil // a nil port legitimately means "no port restriction"
 	return nil, nil
+}
+
+// resolveICMPTypes turns the rule's ICMP types into the backend selector.
+// A type this client does not know never widens what the rule was written
+// to allow: an accept rule is skipped, a drop rule drops every ICMP type.
+func resolveICMPTypes(g *peerRuleGroup) (*firewall.Port, error) {
+	types := make([]firewall.ICMPType, 0, len(g.icmpTypes))
+	for _, t := range g.icmpTypes {
+		ft := firewall.ICMPType(t)
+		if !ft.Valid() {
+			if g.action == mgmProto.RuleAction_DROP {
+				// nolint:nilnil // nil port: drop all ICMP types
+				return nil, nil
+			}
+			return nil, fmt.Errorf("unknown ICMP type %d", t)
+		}
+		types = append(types, ft)
+	}
+	return &firewall.Port{ICMPTypes: types}, nil
 }
 
 func portInfoEmpty(portInfo *mgmProto.PortInfo) bool {

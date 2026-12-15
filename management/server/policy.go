@@ -174,6 +174,11 @@ func validatePolicy(ctx context.Context, transaction store.Store, accountID stri
 	if err := validateExitNodeRules(policy); err != nil {
 		return nil, err
 	}
+	for _, rule := range policy.Rules {
+		if err := types.ValidateICMPTypes(rule.Protocol, rule.ICMPTypes); err != nil {
+			return nil, status.Errorf(status.InvalidArgument, "%s", err)
+		}
+	}
 
 	var existingPolicy *types.Policy
 	if policy.ID != "" {

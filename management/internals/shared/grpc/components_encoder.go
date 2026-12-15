@@ -8,6 +8,7 @@ import (
 	"github.com/netbirdio/netbird/shared/management/networkmap"
 	"github.com/netbirdio/netbird/shared/management/networkmap/nmdata"
 	"github.com/netbirdio/netbird/shared/management/proto"
+	sharedtypes "github.com/netbirdio/netbird/shared/management/types"
 )
 
 // wgKeyRawLen is the raw byte length of a WireGuard public key.
@@ -262,6 +263,7 @@ func (e *componentEncoder) encodePolicyRule(pol *nmdata.Policy, r *nmdata.Policy
 		Bidirectional:         r.Bidirectional,
 		Ports:                 portsToUint32(r.Ports),
 		PortRanges:            portRangesToProto(r.PortRanges),
+		IcmpTypes:             sharedtypes.ICMPTypesToProto(r.ICMPTypes),
 		SourceGroupIds:        e.groupPublicXids(r.Sources),
 		DestinationGroupIds:   e.groupPublicXids(r.Destinations),
 		AuthorizedUser:        r.AuthorizedUser,

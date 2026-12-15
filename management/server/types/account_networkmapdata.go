@@ -307,6 +307,7 @@ func twinRule(r *PolicyRule) *nmdata.PolicyRule {
 		DestinationResource: twinResource(r.DestinationResource),
 		Ports:               r.Ports,
 		PortRanges:          portRanges,
+		ICMPTypes:           r.ICMPTypes,
 		AuthorizedGroups:    r.AuthorizedGroups,
 		AuthorizedUser:      r.AuthorizedUser,
 		SessionPubKey:       r.SessionPubKey,

@@ -267,6 +267,16 @@ func (h *handler) savePolicy(w http.ResponseWriter, r *http.Request, accountID s
 			pr.AuthorizedGroups = *rule.AuthorizedGroups
 		}
 
+		if rule.IcmpTypes != nil {
+			for _, t := range *rule.IcmpTypes {
+				pr.ICMPTypes = append(pr.ICMPTypes, string(t))
+			}
+		}
+		if err := types.ValidateICMPTypes(pr.Protocol, pr.ICMPTypes); err != nil {
+			util.WriteError(r.Context(), status.Errorf(status.InvalidArgument, "%s", err), w)
+			return
+		}
+
 		// validate policy object
 		if pr.Protocol == types.PolicyRuleProtocolALL || pr.Protocol == types.PolicyRuleProtocolICMP {
 			if len(pr.Ports) != 0 || len(pr.PortRanges) != 0 {
@@ -401,6 +411,14 @@ func toPolicyResponse(groups []*types.Group, policy *types.Policy) *api.Policy {
 		if len(r.Ports) != 0 {
 			portsCopy := r.Ports
 			rule.Ports = &portsCopy
+		}
+
+		if len(r.ICMPTypes) != 0 {
+			icmpTypes := make([]api.PolicyRuleIcmpTypes, 0, len(r.ICMPTypes))
+			for _, t := range r.ICMPTypes {
+				icmpTypes = append(icmpTypes, api.PolicyRuleIcmpTypes(t))
+			}
+			rule.IcmpTypes = &icmpTypes
 		}
 
 		if len(r.PortRanges) != 0 {

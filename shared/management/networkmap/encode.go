@@ -71,6 +71,7 @@ func ToProtocolFirewallRules(rules []*types.FirewallRule, includeIPv6, useSource
 			Action:    GetProtoAction(rule.Action),
 			Protocol:  GetProtoProtocol(rule.Protocol),
 			Port:      rule.Port,
+			IcmpTypes: types.ICMPTypesToProto(rule.ICMPTypes),
 		}
 
 		if useSourcePrefixes && rule.PeerIP != "" {

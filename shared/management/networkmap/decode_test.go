@@ -110,3 +110,33 @@ func TestActionFromProto_UnknownDenies(t *testing.T) {
 	assert.Equal(t, types.PolicyTrafficActionDrop, actionFromProto(proto.RuleAction_DROP))
 	assert.Equal(t, types.PolicyTrafficActionDrop, actionFromProto(proto.RuleAction(99)))
 }
+
+func TestDecodePolicyCompactICMPTypes(t *testing.T) {
+	pc := &proto.PolicyCompact{
+		Id:        "p1",
+		Action:    proto.RuleAction_ACCEPT,
+		Protocol:  proto.RuleProtocol_ICMP,
+		IcmpTypes: []proto.ICMPType{proto.ICMPType_ICMP_TYPE_ECHO_REQUEST},
+	}
+	policy := decodePolicyCompact(pc, pc.Id, nil)
+	require.NotNil(t, policy)
+	require.Len(t, policy.Rules, 1)
+	assert.Equal(t, []string{"echo-request"}, policy.Rules[0].ICMPTypes)
+}
+
+func TestToProtocolFirewallRulesICMPTypes(t *testing.T) {
+	rules := []*types.FirewallRule{{
+		PolicyID:  "p1",
+		PeerIP:    "0.0.0.0",
+		Direction: types.FirewallRuleDirectionIN,
+		Action:    string(types.PolicyTrafficActionAccept),
+		Protocol:  string(types.PolicyRuleProtocolICMP),
+		ICMPTypes: []string{"echo-request"},
+	}}
+
+	out := ToProtocolFirewallRules(rules, true, true)
+	require.Len(t, out, 2, "wildcard rule is split into v4 and v6")
+	for _, r := range out {
+		assert.Equal(t, []proto.ICMPType{proto.ICMPType_ICMP_TYPE_ECHO_REQUEST}, r.IcmpTypes)
+	}
+}
