@@ -186,6 +186,7 @@ func init() {
 	rootCmd.AddCommand(debugCmd)
 	rootCmd.AddCommand(profileCmd)
 	rootCmd.AddCommand(exposeCmd)
+	rootCmd.AddCommand(sendCmd, receiveCmd)
 	rootCmd.AddCommand(postureCmd)
 
 	postureCmd.AddCommand(postureCertProofCmd)

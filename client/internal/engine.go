@@ -41,6 +41,7 @@ import (
 	"github.com/netbirdio/netbird/client/internal/certproof"
 	"github.com/netbirdio/netbird/client/internal/debug"
 	"github.com/netbirdio/netbird/client/internal/dns"
+	"github.com/netbirdio/netbird/client/internal/filesend"
 	dnsconfig "github.com/netbirdio/netbird/client/internal/dns/config"
 	"github.com/netbirdio/netbird/client/internal/dnsfwd"
 	"github.com/netbirdio/netbird/client/internal/expose"
@@ -297,6 +298,10 @@ type Engine struct {
 
 	sshServer      sshServer
 	vncSrv         vncServer
+
+	// fileSendSrv receives files into fileSendInbox (prototype, see package filesend).
+	fileSendSrv   *filesend.Server
+	fileSendInbox string
 	approvalBroker *approval.Broker
 
 	statusRecorder *peer.Status
@@ -507,6 +512,10 @@ func (e *Engine) stopLocked() {
 
 	if err := e.stopVNCServer(); err != nil {
 		log.Warnf("failed to stop VNC server: %v", err)
+	}
+
+	if err := e.stopFileSend(); err != nil {
+		log.Warnf("failed to stop file receiver: %v", err)
 	}
 
 	e.cleanupSSHConfig()
@@ -1578,6 +1587,10 @@ func (e *Engine) updateConfig(conf *mgmProto.PeerConfig) error {
 
 	if err := e.updateVNC(); err != nil {
 		log.Warnf("failed handling VNC server setup: %v", err)
+	}
+
+	if err := e.updateFileSend(); err != nil {
+		log.Warnf("failed handling file receiver setup: %v", err)
 	}
 
 	state := e.statusRecorder.GetLocalPeerState()
@@ -2860,6 +2873,7 @@ func (e *Engine) overlayRebinds() []overlayRebind {
 	return []overlayRebind{
 		e.restartSSHListeners,
 		e.restartVNCListeners,
+		e.restartFileSend,
 		e.restartDNSForwarder,
 	}
 }
