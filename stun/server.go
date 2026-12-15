@@ -70,7 +70,7 @@ func (s *Server) Listen() error {
 	for _, conn := range s.conns {
 		s.logger.Infof("STUN server listening on %s", conn.LocalAddr())
 		s.wg.Add(1)
-		go s.readLoop(conn)
+		go s.readLoop(newListener(conn, s.logger))
 	}
 
 	s.wg.Wait()
@@ -78,11 +78,11 @@ func (s *Server) Listen() error {
 }
 
 // readLoop continuously reads UDP packets and handles STUN requests.
-func (s *Server) readLoop(conn *net.UDPConn) {
+func (s *Server) readLoop(l *listener) {
 	defer s.wg.Done()
 	buf := make([]byte, 1500) // Standard MTU size
 	for {
-		n, remoteAddr, err := conn.ReadFromUDP(buf)
+		n, remoteAddr, localIP, err := l.read(buf)
 
 		if err != nil {
 			// Check if the connection was closed externally
@@ -96,13 +96,14 @@ func (s *Server) readLoop(conn *net.UDPConn) {
 
 		// Handle packet in the same goroutine to avoid complexity
 		// STUN responses are small and fast
-		s.handlePacket(conn, buf[:n], remoteAddr)
+		s.handlePacket(l, buf[:n], remoteAddr, localIP)
 	}
 }
 
-// handlePacket processes a STUN request and sends a response.
-func (s *Server) handlePacket(conn *net.UDPConn, data []byte, addr *net.UDPAddr) {
-	localPort := conn.LocalAddr().(*net.UDPAddr).Port
+// handlePacket processes a STUN request and sends a response. localIP is the
+// address the request was sent to, if known; the response is sent from it.
+func (s *Server) handlePacket(l *listener, data []byte, addr *net.UDPAddr, localIP net.IP) {
+	localPort := l.conn.LocalAddr().(*net.UDPAddr).Port
 
 	s.logger.Debugf("[port:%d] received %d bytes from %s", localPort, len(data), addr)
 
@@ -142,8 +143,9 @@ func (s *Server) handlePacket(conn *net.UDPConn, data []byte, addr *net.UDPAddr)
 		return
 	}
 
-	// Send the response on the same connection it was received on
-	n, err := conn.WriteToUDP(response.Raw, addr)
+	// Send the response on the same connection it was received on, from the
+	// address the request was sent to
+	n, err := l.write(response.Raw, addr, localIP)
 	if err != nil {
 		s.logger.Errorf("[port:%d] failed to send STUN response to %s: %v", localPort, addr, err)
 		return
