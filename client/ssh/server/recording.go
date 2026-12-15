@@ -171,8 +171,13 @@ func (r *sessionRecorder) output(p []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	data := append(r.pending, p...)
+	data := p
+	if len(r.pending) > 0 {
+		data = make([]byte, 0, len(r.pending)+len(p))
+		data = append(append(data, r.pending...), p...)
+	}
 	cut := completeUTF8Prefix(data)
+	// Copy: data may be the caller's buffer, which it reuses.
 	r.pending = append([]byte(nil), data[cut:]...)
 	if cut > 0 {
 		r.writeEvent("o", string(data[:cut]))
