@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -140,6 +141,9 @@ type ProxyServiceServer struct {
 
 	// OIDC configuration for proxy authentication
 	oidcConfig ProxyOIDCConfig
+
+	// oidcEndpoints caches the issuer's discovered endpoints for GetOIDCURL.
+	oidcEndpoints oidcEndpointCache
 
 	// singleUseStore backs both PKCE verifiers and OIDC session exchange codes.
 	singleUseStore *SingleUseStore
@@ -1614,7 +1618,7 @@ func (s *ProxyServiceServer) GetOIDCURL(ctx context.Context, req *proto.GetOIDCU
 
 	useSessionCode := s.proxyManager.ClusterSupportsSessionCode(ctx, matchedService.ProxyCluster)
 
-	provider, err := oidc.NewProvider(ctx, s.oidcConfig.Issuer)
+	endpoint, err := s.oidcEndpoint(ctx)
 	if err != nil {
 		log.WithContext(ctx).Errorf("failed to create OIDC provider: %v", err)
 		return nil, status.Errorf(codes.FailedPrecondition, "create OIDC provider: %v", err)
@@ -1652,11 +1656,67 @@ func (s *ProxyServiceServer) GetOIDCURL(ctx context.Context, req *proto.GetOIDCU
 	return &proto.GetOIDCURLResponse{
 		Url: (&oauth2.Config{
 			ClientID:    s.oidcConfig.ClientID,
-			Endpoint:    provider.Endpoint(),
+			Endpoint:    endpoint,
 			RedirectURL: s.oidcConfig.CallbackURL,
 			Scopes:      scopes,
 		}).AuthCodeURL(state, oauth2.S256ChallengeOption(codeVerifier)),
 	}, nil
+}
+
+// oidcEndpointTTL is how long GetOIDCURL reuses the issuer's discovered
+// endpoints before fetching the discovery document again.
+const oidcEndpointTTL = 5 * time.Minute
+
+// oidcDiscoveryTimeout bounds one fetch of the discovery document.
+const oidcDiscoveryTimeout = 10 * time.Second
+
+// oidcEndpointCache holds the endpoints from the issuer's discovery document.
+// The zero value is ready to use.
+type oidcEndpointCache struct {
+	mu        sync.Mutex
+	endpoint  oauth2.Endpoint
+	fetchedAt time.Time
+	group     singleflight.Group
+}
+
+// oidcEndpoint returns the issuer's authorization and token endpoints. It
+// fetches the discovery document at most once per oidcEndpointTTL, and
+// concurrent callers share one fetch, so a burst of unauthenticated requests
+// through the proxy does not turn into a burst of discovery requests against
+// the IdP. Failed fetches are not cached.
+func (s *ProxyServiceServer) oidcEndpoint(ctx context.Context) (oauth2.Endpoint, error) {
+	c := &s.oidcEndpoints
+
+	c.mu.Lock()
+	if !c.fetchedAt.IsZero() && time.Since(c.fetchedAt) < oidcEndpointTTL {
+		endpoint := c.endpoint
+		c.mu.Unlock()
+		return endpoint, nil
+	}
+	c.mu.Unlock()
+
+	v, err, _ := c.group.Do(s.oidcConfig.Issuer, func() (any, error) {
+		// Detached from the caller's cancellation: the callers sharing this
+		// fetch must not fail because the first one went away.
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oidcDiscoveryTimeout)
+		defer cancel()
+
+		provider, err := oidc.NewProvider(fetchCtx, s.oidcConfig.Issuer)
+		if err != nil {
+			return nil, err
+		}
+		endpoint := provider.Endpoint()
+
+		c.mu.Lock()
+		c.endpoint = endpoint
+		c.fetchedAt = time.Now()
+		c.mu.Unlock()
+		return endpoint, nil
+	})
+	if err != nil {
+		return oauth2.Endpoint{}, err
+	}
+	return v.(oauth2.Endpoint), nil
 }
 
 // GetOIDCConfig returns the OIDC configuration for token validation.
