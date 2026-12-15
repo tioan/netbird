@@ -52,6 +52,29 @@ func (s *Server) sessionHandler(session ssh.Session) {
 	sessionStart := time.Now()
 
 	defer s.unregisterSession(sessionKey)
+
+	if dir := s.sessionRecordingDir(); dir != "" {
+		rec, path, err := newSessionRecorder(dir, sessionKey, session, jwtUsername)
+		if err != nil {
+			// Fail closed: a session that is meant to be recorded does not run unrecorded.
+			logger.Errorf("refuse session, recording could not start: %v", err)
+			if _, writeErr := fmt.Fprint(session.Stderr(), "session recording failed, session refused\n"); writeErr != nil {
+				logger.Debugf(errWriteSession, writeErr)
+			}
+			if exitErr := session.Exit(1); exitErr != nil {
+				logSessionExitError(logger, exitErr)
+			}
+			_ = session.Close()
+			return
+		}
+		logger.Infof("recording SSH session to %s", path)
+		defer func() {
+			if err := rec.Close(); err != nil {
+				logger.Warnf("session recording %s incomplete: %v", path, err)
+			}
+		}()
+		session = newRecordedSession(session, rec)
+	}
 	defer func() {
 		duration := time.Since(sessionStart).Round(time.Millisecond)
 		if err := session.Close(); err != nil && !errors.Is(err, io.EOF) {

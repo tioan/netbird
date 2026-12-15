@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -341,6 +343,31 @@ func (e *Engine) configureSSHServer(server *sshserver.Server) {
 		server.SetAllowRemotePortForwarding(false)
 		log.Info("SSH remote port forwarding disabled (default)")
 	}
+
+	if dir := sshSessionRecordingDir(); dir != "" {
+		server.SetSessionRecordingDir(dir)
+		log.Infof("SSH session recording enabled, recordings go to %s", dir)
+	}
+}
+
+// sshRecordingDirEnv opts this peer into SSH session recording. Prototype only:
+// a full version carries this in the profile config (`netbird up
+// --ssh-session-recording-dir`) and lets management require it per policy.
+const sshRecordingDirEnv = "NB_SSH_SESSION_RECORDING_DIR"
+
+// sshSessionRecordingDir returns the recording directory from the environment,
+// or "" when recording is off. A relative path is refused: the daemon's working
+// directory is not a place anyone would look for recordings.
+func sshSessionRecordingDir() string {
+	dir := os.Getenv(sshRecordingDirEnv)
+	if dir == "" {
+		return ""
+	}
+	if !filepath.IsAbs(dir) {
+		log.Warnf("%s=%q is not an absolute path, SSH session recording stays off", sshRecordingDirEnv, dir)
+		return ""
+	}
+	return filepath.Clean(dir)
 }
 
 func (e *Engine) cleanupSSHPortRedirection() error {

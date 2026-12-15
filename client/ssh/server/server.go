@@ -199,6 +199,9 @@ type Server struct {
 
 	suSupportsPty    bool
 	loginIsUtilLinux bool
+
+	// recordingDir, when set, makes shell and exec sessions get recorded there.
+	recordingDir string
 }
 
 type JWTConfig struct {
