@@ -1643,8 +1643,17 @@ func (s *Server) cleanupAfterProfileLogout(profile *profilemanager.Profile) {
 		log.Errorf("failed to cleanup connection: %v", err)
 	}
 	s.jwtCache.clear()
+	removeNetworkMapCache()
 	state := internal.CtxGetState(s.rootCtx)
 	state.Set(internal.StatusNeedsLogin)
+}
+
+// removeNetworkMapCache deletes the network map cache after a logout, so the
+// logged-out peer cannot come back up from it while Management is unreachable.
+func removeNetworkMapCache() {
+	if err := internal.RemoveNetworkMapCache(); err != nil {
+		log.Warnf("failed to remove the network map cache: %v", err)
+	}
 }
 
 func (s *Server) handleActiveProfileLogout(ctx context.Context) (*proto.LogoutResponse, error) {
@@ -1672,6 +1681,7 @@ func (s *Server) handleActiveProfileLogout(ctx context.Context) (*proto.LogoutRe
 		return nil, err
 	}
 	s.jwtCache.clear()
+	removeNetworkMapCache()
 
 	state := internal.CtxGetState(s.rootCtx)
 	state.Set(internal.StatusNeedsLogin)

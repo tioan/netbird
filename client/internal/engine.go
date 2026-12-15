@@ -48,6 +48,7 @@ import (
 	"github.com/netbirdio/netbird/client/internal/metrics"
 	"github.com/netbirdio/netbird/client/internal/netflow"
 	nftypes "github.com/netbirdio/netbird/client/internal/netflow/types"
+	"github.com/netbirdio/netbird/client/internal/netmapcache"
 	"github.com/netbirdio/netbird/client/internal/networkmonitor"
 	"github.com/netbirdio/netbird/client/internal/peer"
 	"github.com/netbirdio/netbird/client/internal/peer/guard"
@@ -346,6 +347,11 @@ type Engine struct {
 	syncRespMux  sync.RWMutex
 	syncStore    syncstore.Store
 	syncStoreDir string
+
+	// netmapCache, when set, receives every live login and sync so the next
+	// start can run from it while Management is unreachable. Nil when the
+	// cache is disabled.
+	netmapCache *netmapcache.Store
 
 	flowManager nftypes.FlowManager
 
@@ -1173,6 +1179,39 @@ func (e *Engine) phase(name string) func() {
 }
 
 func (e *Engine) handleSync(update *mgmProto.SyncResponse) error {
+	if err := e.applySync(update); err != nil {
+		return err
+	}
+	// Only updates the engine accepted reach the cache, config-only ones
+	// included: they carry the rotated relay and TURN credentials.
+	e.syncMsgMux.Lock()
+	cache := e.netmapCache
+	e.syncMsgMux.Unlock()
+	if cache != nil {
+		if err := cache.RecordSync(update); err != nil {
+			log.Warnf("failed to update the network map cache: %v", err)
+		}
+	}
+	return nil
+}
+
+// SetNetworkMapCache sets the cache that live syncs are written to. Call it
+// before Start.
+func (e *Engine) SetNetworkMapCache(cache *netmapcache.Store) {
+	e.syncMsgMux.Lock()
+	defer e.syncMsgMux.Unlock()
+	e.netmapCache = cache
+}
+
+// ApplyCachedSync applies a sync response read from the network map cache.
+// It runs the same path as a live sync but does not write the cache back, so
+// a cached entry never outlives the lifetime it was loaded with.
+func (e *Engine) ApplyCachedSync(update *mgmProto.SyncResponse) error {
+	return e.applySync(update)
+}
+
+// applySync applies a sync response, live or read from the cache.
+func (e *Engine) applySync(update *mgmProto.SyncResponse) error {
 	started := time.Now()
 	defer func() {
 		duration := time.Since(started)

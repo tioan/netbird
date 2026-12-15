@@ -332,6 +332,8 @@ func (c *ConnectClient) run(mobileDependency MobileDependency, runningChan chan 
 		log.Errorf("failed to clean up temporary installer file: %v", err)
 	}
 
+	netmapCache, cacheOpts := c.setupNetworkMapCache(path, myPrivateKey)
+
 	defer func() {
 		c.statusRecorder.SetSessionExpiresAt(time.Time{})
 		c.statusRecorder.ClientStop()
@@ -363,9 +365,34 @@ func (c *ConnectClient) run(mobileDependency MobileDependency, runningChan chan 
 			cancel()
 		}()
 
-		log.Debugf("connecting to the Management service %s", c.config.ManagementURL.Host)
-		mgmClient, err := mgm.NewClient(engineCtx, c.config.ManagementURL.Host, myPrivateKey, mgmTlsEnabled,
-			mgm.WithNetEvents(c.netMgr), c.config.ManagementAuthKeyOption())
+		mgmNotifier := statusRecorderToMgmConnStateNotifier(c.statusRecorder)
+		dial := func(ctx context.Context) (mgmConn, error) {
+			log.Debugf("connecting to the Management service %s", c.config.ManagementURL.Host)
+			client, err := mgm.NewClient(ctx, c.config.ManagementURL.Host, myPrivateKey, mgmTlsEnabled,
+				mgm.WithNetEvents(c.netMgr), c.config.ManagementAuthKeyOption())
+			if err != nil {
+				return nil, gstatus.Errorf(codes.FailedPrecondition, "failed connecting to Management Service : %s", err)
+			}
+			log.Debugf("connected to the Management service %s", c.config.ManagementURL.Host)
+			return client, nil
+		}
+		login := func(ctx context.Context, client mgm.Client) (*mgmProto.LoginResponse, error) {
+			// connect (just a connection, no stream yet) and login to Management Service to get an initial global Netbird config
+			loginStarted := time.Now()
+			resp, err := loginToManagement(ctx, client, publicSSHKey, c.config)
+			c.clientMetrics.RecordLoginDuration(ctx, time.Since(loginStarted), err == nil)
+			if err != nil {
+				log.Debug(err)
+				return nil, err
+			}
+			c.statusRecorder.MarkManagementConnected()
+			if err := netmapCache.RecordLogin(resp); err != nil {
+				log.Warnf("failed to update the network map cache: %v", err)
+			}
+			return resp, nil
+		}
+
+		mgmClient, loginResp, cached, err := c.loginOrStartFromCache(engineCtx, netmapCache, cacheOpts, dial, login)
 		if err != nil {
 			// On daemon shutdown / Down() the parent context is cancelled
 			// and the dial fails with "context canceled". Wrapping that
@@ -376,10 +403,19 @@ func (c *ConnectClient) run(mobileDependency MobileDependency, runningChan chan 
 			if c.ctx.Err() != nil {
 				return nil
 			}
-			return wrapErr(gstatus.Errorf(codes.FailedPrecondition, "failed connecting to Management Service : %s", err))
+			if s, ok := gstatus.FromError(err); ok && (s.Code() == codes.PermissionDenied) {
+				state.Set(StatusNeedsLogin)
+				c.runCancel()
+				return backoff.Permanent(wrapErr(err)) // unrecoverable error
+			}
+			return wrapErr(err)
 		}
-		mgmNotifier := statusRecorderToMgmConnStateNotifier(c.statusRecorder)
 		mgmClient.SetConnStateListener(mgmNotifier)
+		defer func() {
+			if err = mgmClient.Close(); err != nil {
+				log.Warnf("failed to close the Management service client %v", err)
+			}
+		}()
 
 		// Update metrics with actual deployment type after connection
 		deploymentType := metrics.DetermineDeploymentType(mgmClient.GetServerURL())
@@ -390,29 +426,6 @@ func (c *ConnectClient) run(mobileDependency MobileDependency, runningChan chan 
 			Arch:           runtime.GOARCH,
 		}
 		c.clientMetrics.UpdateAgentInfo(agentInfo, myPrivateKey.PublicKey().String())
-
-		log.Debugf("connected to the Management service %s", c.config.ManagementURL.Host)
-		defer func() {
-			if err = mgmClient.Close(); err != nil {
-				log.Warnf("failed to close the Management service client %v", err)
-			}
-		}()
-
-		// connect (just a connection, no stream yet) and login to Management Service to get an initial global Netbird config
-		loginStarted := time.Now()
-		loginResp, err := loginToManagement(engineCtx, mgmClient, publicSSHKey, c.config)
-		if err != nil {
-			c.clientMetrics.RecordLoginDuration(engineCtx, time.Since(loginStarted), false)
-			log.Debug(err)
-			if s, ok := gstatus.FromError(err); ok && (s.Code() == codes.PermissionDenied) {
-				state.Set(StatusNeedsLogin)
-				c.runCancel()
-				return backoff.Permanent(wrapErr(err)) // unrecoverable error
-			}
-			return wrapErr(err)
-		}
-		c.clientMetrics.RecordLoginDuration(engineCtx, time.Since(loginStarted), true)
-		c.statusRecorder.MarkManagementConnected()
 
 		if metricsConfig := loginResp.GetNetbirdConfig().GetMetrics(); metricsConfig != nil {
 			c.clientMetrics.UpdatePushFromMgm(c.ctx, metricsConfig.GetEnabled())
@@ -514,12 +527,19 @@ func (c *ConnectClient) run(mobileDependency MobileDependency, runningChan chan 
 			NetMgr:         c.netMgr,
 		}, mobileDependency)
 		engine.SetSyncResponsePersistence(c.persistSyncResponse)
+		engine.SetNetworkMapCache(netmapCache)
 		c.engine = engine
 		c.engineMutex.Unlock()
 
 		if err := engine.Start(loginResp.GetNetbirdConfig(), c.config.ManagementURL); err != nil {
 			log.Errorf("error while starting Netbird Connection Engine: %s", err)
 			return wrapErr(err)
+		}
+
+		if cached != nil {
+			if err := c.applyCachedNetworkMap(engine, mgmClient, netmapCache, cached); err != nil {
+				return wrapErr(err)
+			}
 		}
 
 		// Seed the session-expiry deadline from the LoginResponse. Subsequent
