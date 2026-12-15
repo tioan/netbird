@@ -874,14 +874,15 @@ func (s *Server) configureTLS(ctx context.Context) (*tls.Config, error) {
 		return tlsConfig, nil
 	}
 
-	if s.ACMEChallengeType == "" {
-		s.ACMEChallengeType = "tls-alpn-01"
+	challengeType, err := validateACMEChallengeType(s.ACMEChallengeType)
+	if err != nil {
+		return nil, err
 	}
+	s.ACMEChallengeType = challengeType
 	s.Logger.WithFields(log.Fields{
 		"acme_server":    s.ACMEDirectory,
 		"challenge_type": s.ACMEChallengeType,
 	}).Debug("ACME certificates enabled, configuring certificate manager")
-	var err error
 	s.acme, err = acme.NewManager(acme.ManagerConfig{
 		CertDir:     s.CertificateDirectory,
 		ACMEURL:     s.ACMEDirectory,
@@ -2481,4 +2482,19 @@ func debugEndpointAddr(addr string) string {
 		return defaultDebugAddr
 	}
 	return addr
+}
+
+// validateACMEChallengeType returns the ACME challenge type to use. An empty
+// value selects tls-alpn-01; any value other than tls-alpn-01 or http-01 is an
+// error, so a typo or an unsupported type such as dns-01 does not silently
+// fall back to tls-alpn-01.
+func validateACMEChallengeType(challengeType string) (string, error) {
+	switch challengeType {
+	case "":
+		return "tls-alpn-01", nil
+	case "tls-alpn-01", "http-01":
+		return challengeType, nil
+	default:
+		return "", fmt.Errorf("unsupported ACME challenge type %q: supported values are tls-alpn-01 and http-01", challengeType)
+	}
 }
