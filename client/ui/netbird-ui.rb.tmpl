@@ -17,9 +17,14 @@ cask "{{ $projectName }}" do
 
   depends_on formula: "netbird"
 
+  # Set the mode before the app is moved into /Applications: macOS App
+  # Management can deny a chmod inside the installed bundle.
+  preflight_steps do
+    set_permissions ["netbird_ui_darwin/installer.sh", "netbird_ui_darwin/uninstaller.sh"], "0755",
+                    base: :staged_path, recursive: false
+  end
+
   postflight_steps do
-    set_permissions ["Netbird UI.app/installer.sh", "Netbird UI.app/uninstaller.sh"], "0755",
-                    base: :appdir, recursive: false
     run "Netbird UI.app/installer.sh", args: ["#{version}"], base: :appdir, sudo: true
   end
 
